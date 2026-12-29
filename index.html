@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Генератор відповідей клієнтам</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Підключення Adsgram (заміни ВАШ_BLOCK_ID у скрипті нижче, коли отримаєш його) -->
+  <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #f4f5f7;
+      color: #16181d;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    }
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .badge {
+      background: #eef2ff;
+      color: #2b4eff;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 14px;
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 10px;
+      margin-bottom: 6px;
+      color: #4b5563;
+    }
+    select, button {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 15px;
+      box-sizing: border-box;
+    }
+    select {
+      border: 1px solid #d1d5db;
+      background: #fff;
+      color: #111827;
+    }
+    .btn-primary {
+      margin-top: 14px;
+      border: none;
+      background: #16181d;
+      color: #ffffff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      margin-top: 8px;
+      border: 1px solid #d1d5db;
+      background: #f9fafb;
+      color: #111827;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .result-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 12px;
+      white-space: pre-line;
+      font-size: 14px;
+      line-height: 1.45;
+      min-height: 80px;
+    }
+    .bonus-box {
+      display: none;
+      border: 1.5px solid #2b4eff;
+      background: #f8faff;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #16181d;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      display: none;
+      z-index: 999;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top-bar">
+      <strong>Скрипти відповідей</strong>
+      <span class="badge">Ліміт: <span id="gen-counter">5</span></span>
+    </div>
+
+    <label for="niche">Обери нішу</label>
+    <select id="niche">
+      <option value="beauty">Б’юті-майстер (манікюр, вії, брови, волосся)</option>
+      <option value="shop">Онлайн-магазин / продажі товарів</option>
+    </select>
+
+    <label for="situation">Обери ситуацію з клієнтом</label>
+    <select id="situation">
+      <option value="price">Запитали «Скільки коштує?»</option>
+      <option value="late">Клієнт запізнюється або просить перенести</option>
+      <option value="think">Написав «Подумаю» і пропав</option>
+    </select>
+
+    <button class="btn-primary" onclick="generateScript()">Згенерувати відповідь</button>
+  </div>
+
+  <div class="card">
+    <label>Готовий текст відповіді</label>
+    <div id="output" class="result-box">Обери нішу й ситуацію та натисни «Згенерувати відповідь».</div>
+    <button class="btn-secondary" onclick="copyText()">Скопіювати текст</button>
+  </div>
+
+  <div id="bonus-card" class="card bonus-box">
+    <strong>Безкоштовні генерації закінчились</strong>
+    <p style="font-size: 13px; color: #4b5563; margin: 6px 0 10px;">
+      Обери будь-який варіант, щоб одразу отримати <b>+5 генерацій</b>:
+    </p>
+    <button class="btn-primary" onclick="watchAdForGenerations()">▶️ Подивитися рекламу (+5)</button>
+    <button class="btn-secondary" onclick="shareWithFriend()">📤 Поділитися з другом (+5)</button>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    if (window.Telegram && window.Telegram.WebApp) {
+      window.Telegram.WebApp.ready();
+      window.Telegram.WebApp.expand();
+    }
+
+    // Заміни "ВАШ_BLOCK_ID" на реальний ID із рекламної мережі, коли підключиш
+    const AdController = window.Adsgram ? window.Adsgram.init({ blockId: "ВАШ_BLOCK_ID" }) : null;
+
+    const SCRIPTS = {
+      beauty: {
+        price: [
+          "Привіт! Вартість процедури — [сума] грн. Усе включено (зняття/підготовка/догляд). Зайняти вільне віконце на [день/час]?",
+          "Добрий день! Ціна [сума] грн, тривалість приблизно [час]. Якщо підходить — підкажу найближчі вільні години."
+        ],
+        late: [
+          "Привіт! Зрозуміла, дякую, що попередили. Якщо затримка до 10–15 хв — усе в силі, чекаю на вас. Якщо більше — підберемо інший час.",
+          "Добрий день! Без проблем, перенесемо на зручний день. Напишіть, будь ласка, коли вам буде комфортніше."
+        ],
+        think: [
+          "Привіт! Нагадую про вільні віконця на цьому тижні — зараз ще є [час]. Підказати, що краще обрати під ваш запит?",
+          "Добрий день! Підкажіть, чи залишилися питання щодо процедури? Буду рада записати вас на зручний час."
+        ]
+      },
+      shop: {
+        price: [
+          "Вітаю! Ціна — [сума] грн. Відправляємо Новою Поштою / Укрпоштою, є післяплата або оплата на картку. Підказати розмір чи деталі?",
+          "Добрий день! Вартість [сума] грн. Замовлення можна оформити сьогодні й відправити вже найближчим часом."
+        ],
+        late: [
+          "Вітаю! Замовлення закріплене за вами, зачекаємо до [час]. Якщо плани змінилися — дайте знати, щоб ми могли передати позицію далі.",
+          "Добрий день! Без проблем, перенесемо оплату/підтвердження на зручний для вас час сьогодні."
+        ],
+        think: [
+          "Вітаю! Хотіла уточнити, чи актуальне для вас замовлення? Залишилося кілька одиниць, тож можу відкласти для вас.",
+          "Добрий день! Якщо потрібна допомога з вибором або є сумніви — сміливо пишіть, усе підкажу."
+        ]
+      }
+    };
+
+    function getCounter() {
+      const saved = localStorage.getItem("freeGenerations");
+      if (saved === null) {
+        localStorage.setItem("freeGenerations", "5");
+        return 5;
+      }
+      return parseInt(saved, 10) || 0;
+    }
+
+    function setCounter(val) {
+      localStorage.setItem("freeGenerations", String(Math.max(0, val)));
+      renderCounter();
+    }
+
+    function renderCounter() {
+      const count = getCounter();
+      document.getElementById("gen-counter").textContent = count;
+      document.getElementById("bonus-card").style.display = count <= 0 ? "block" : "none";
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 2500);
+    }
+
+    function generateScript() {
+      let count = getCounter();
+      if (count <= 0) {
+        renderCounter();
+        showToast("Ліміт вичерпано — обери бонус нижче");
+        return;
+      }
+
+      const niche = document.getElementById("niche").value;
+      const situation = document.getElementById("situation").value;
+      const options = SCRIPTS[niche][situation];
+      const text = options[Math.floor(Math.random() * options.length)];
+
+      document.getElementById("output").textContent = text;
+      setCounter(count - 1);
+    }
+
+    function copyText() {
+      const text = document.getElementById("output").textContent;
+      if (!text || text.startsWith("Обери нішу")) {
+        showToast("Спочатку згенеруй відповідь");
+        return;
+      }
+      navigator.clipboard?.writeText(text);
+      showToast("Текст скопійовано");
+    }
+
+    async function watchAdForGenerations() {
+      if (!AdController) {
+        setCounter(getCounter() + 5);
+        showToast("Тест: +5 генерацій додано");
+        return;
+      }
+      try {
+        const result = await AdController.show();
+        if (result && result.done) {
+          setCounter(getCounter() + 5);
+          showToast("+5 генерацій додано");
+        }
+      } catch (e) {
+        showToast("Реклама зараз недоступна, спробуй пізніше");
+      }
+    }
+
+    function shareWithFriend() {
+      const botUrl = "https://t.me/gotovi_vidpovidi_ua_bot";
+      const text = encodeURIComponent(
+        "Зручний генератор готових відповідей клієнтам (б’юті та продажі). Економить час на переписках:"
+      );
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(botUrl)}&text=${text}`;
+
+      if (window.Telegram && window.Telegram.WebApp) {
+        window.Telegram.WebApp.openTelegramLink(shareUrl);
+      } else {
+        window.open(shareUrl, "_blank");
+      }
+
+      const today = new Date().toDateString();
+      if (localStorage.getItem("lastShareDate") !== today) {
+        localStorage.setItem("lastShareDate", today);
+        setCounter(getCounter() + 5);
+        showToast("+5 генерацій за рекомендацію додано");
+      } else {
+        showToast("Бонус за репост уже отримано сьогодні");
+      }
+    }
+
+    renderCounter();
+  </script>
+</body>
+</html>
